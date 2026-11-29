@@ -123,3 +123,12 @@ it("looks up a saved capture and downloads a fresh signed link through the opera
     click.mockRestore();
   }
 });
+
+it("labels an occupied checkpoint as omitted", async () => {
+  const item = { ...stop, code: "ROUTE_CHECKPOINT_SKIPPED", category: "navigation",
+    details: { input_index: "35", next_input_index: "36", reason_code: "WAYPOINT_OCCUPIED" } };
+  const read = vi.fn(async () => ({ robot: "SALUS", degraded: false, next: null, items: [item] }));
+  render(<HistoryWorkspace dispatcher={{ read } as unknown as HistoryDispatcher} />);
+  expect(await screen.findByText("Punto 36 omitido por obstáculo")).toBeInTheDocument();
+  expect(screen.queryByText("Punto 36 alcanzado")).not.toBeInTheDocument();
+});
