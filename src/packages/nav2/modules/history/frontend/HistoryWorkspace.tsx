@@ -136,6 +136,10 @@ function describeReason(reason: string | undefined): string {
 }
 
 function eventTitle(event: HistoryEvent) {
+  if (event.code === "ROUTE_CHECKPOINT_SKIPPED") {
+    const number = waypointNumber(event.details);
+    return number === undefined ? "Punto omitido por obstáculo" : `Punto ${number} omitido por obstáculo`;
+  }
   if (event.code === checkpointCode) {
     const number = waypointNumber(event.details);
     return number === undefined ? "Punto alcanzado" : `Punto ${number} alcanzado`;
