@@ -8422,11 +8422,9 @@ pre {
 
 .nav-toolbar-control-lock > :is(.nav-toolbar-remote-stop, .nav-toolbar-rearm) {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   min-width: 122px;
-  min-height: 34px;
   margin-inline-start: 4px;
   line-height: 1.15;
 }
@@ -8438,7 +8436,7 @@ pre {
   line-height: 1.15;
 }
 
-.nav-toolbar-control-lock > .nav-toolbar-remote-stop:hover:not(:disabled) {
+.nav-toolbar-control-lock > .nav-toolbar-remote-stop:hover:not(:disabled):not([data-engaged="true"]):not(:active) {
   border-color: #861720;
   background: #951c25;
 }
@@ -8449,8 +8447,21 @@ pre {
   color: #7d2730;
 }
 
-:is(.nav-toolbar-remote-stop, .nav-toolbar-rearm) > span {
-  font-size: 10px;
-  font-weight: 500;
-  text-transform: none;
+/* Match the pressed appearance for an active stop, including pending confirmation. */
+.nav-toolbar-control-lock > .nav-toolbar-remote-stop:is(
+  [data-engaged="true"], :active:not(:disabled)
+) {
+  background: #f5b7bc;
+  border-color: #cc737c;
+  color: #641921;
+  box-shadow: inset 0 1px 2px rgb(100 25 33 / 25%);
+}
+
+.nav-toolbar-stop-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
