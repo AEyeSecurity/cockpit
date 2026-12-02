@@ -47,6 +47,18 @@ export class RobotDispatcher extends Nav2DispatcherBase {
     return this.request("set_patrol_ll", goal, { timeoutMs: 7000 });
   }
 
+  async requestRemoteStop(): Promise<Nav2IncomingMessage> {
+    return this.request("activate_remote_stop", {}, { timeoutMs: 12000 });
+  }
+
+  async requestResumeRemoteLink(): Promise<Nav2IncomingMessage> {
+    return this.request("resume_remote_link", {}, { timeoutMs: 50000 });
+  }
+
+  async requestRemoteRearm(): Promise<Nav2IncomingMessage> {
+    return this.request("rearm_remote_stop", {}, { timeoutMs: 12000 });
+  }
+
   async requestCancelGoal(): Promise<Nav2IncomingMessage> {
     return this.request("cancel_goal", {}, { timeoutMs: 5000 });
   }

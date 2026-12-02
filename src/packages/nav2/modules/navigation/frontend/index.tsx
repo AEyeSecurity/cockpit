@@ -886,6 +886,94 @@ function ConnectionStatusFooterItem({ runtime }: { runtime: ModuleContext }): JS
   );
 }
 
+function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Element {
+  const navigation = runtime.services.getService<NavigationService>(NAVIGATION_SERVICE_ID);
+  const connection = runtime.services.getService<ConnectionService>(CONNECTION_SERVICE_ID);
+  const roverAccess = useRoverAccessContext();
+  const spectator = roverAccess?.access?.mode === "spectator";
+  const [navigationState, setNavigationState] = useState(navigation.getState());
+  const { controlLocked: locked, remoteStopEnabled, remoteStopStatus } = navigationState;
+  const [connected, setConnected] = useState(connection.getState().connected);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => navigation.subscribe(setNavigationState), [navigation]);
+  useEffect(() => connection.subscribe((state) => setConnected(state.connected)), [connection]);
+
+  const label = locked ? "Desbloquear controles" : "Bloquear controles";
+  const title = !connected ? "Conectá el rover para habilitar el mando"
+    : spectator && locked ? "Tomá el control del rover para desbloquear el mando"
+    : "Permiso de mando desde Cockpit";
+  const stopPermitted = !roverAccess || spectator || roverAccess.access?.mode === "controller";
+  const stopStatusText = {
+    idle: "Simulación",
+    pending: "Enviando orden…",
+    accepted: "Orden aceptada",
+    unconfirmed: "Parada sin confirmar",
+    stopping: "Esperando confirmación del freno",
+    braking: "Freno aplicado",
+    stopped: "Detenido · cancelando misión",
+    unknown: "Telemetría sin confirmar",
+    rearm_available: locked || spectator ? "Requiere el mando" : "Robot detenido",
+    cancel_failed: "Cancelación pendiente",
+    rearming: "Confirmando rearme…"
+  }[remoteStopStatus];
+  const rearm = remoteStopStatus === "rearm_available" || remoteStopStatus === "rearming";
+  const stopping = remoteStopStatus === "stopping" || remoteStopStatus === "braking" || remoteStopStatus === "stopped";
+  const stopLabel = rearm ? "Rearmar"
+    : remoteStopStatus === "braking" ? "Frenando…"
+    : remoteStopStatus === "stopped" ? "Robot detenido" : "Detener robot";
+  return (
+    <div className="nav-toolbar-control-lock">
+      <button
+        type="button"
+        disabled={!connected || pending || (spectator && locked)}
+        title={title}
+        onClick={async () => {
+          setPending(true);
+          setFailed(false);
+          try {
+            if (locked) await navigation.unlockControls();
+            else await navigation.lockControls();
+          } catch (error) {
+            setFailed(true);
+            runtime.eventBus.emit("console.event", {
+              level: "error", text: `Error al actualizar el bloqueo de controles: ${String(error)}`, timestamp: Date.now()
+            });
+          } finally {
+            setPending(false);
+          }
+        }}
+      >
+        {pending ? "Actualizando controles…" : label}
+      </button>
+      {failed && <span role="status">Cambio sin confirmar</span>}
+      {remoteStopEnabled && (
+        <button
+          type="button"
+          className={rearm ? "nav-toolbar-rearm" : "nav-toolbar-remote-stop"}
+          aria-label={stopLabel}
+          disabled={!connected || !stopPermitted || remoteStopStatus === "pending"
+            || stopping || remoteStopStatus === "rearming"
+            || (rearm && (locked || spectator))}
+          onClick={() => {
+            if (rearm && !window.confirm("¿Rearmar el robot? Quedará detenido hasta una nueva orden de marcha.")) return;
+            void (rearm ? navigation.rearmRemoteStop() : navigation.activateRemoteStop()).catch((error) => {
+              const action = rearm ? "rearme" : "parada remota";
+              runtime.eventBus.emit("console.event", {
+                level: "error", text: `Error al solicitar ${action}: ${String(error)}`, timestamp: Date.now()
+              });
+            });
+          }}
+        >
+          <strong>{stopLabel}</strong>
+          <span aria-live="polite">{stopStatusText}</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
 function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.Element {
   const operatorUser = runtime.env.operatorUser === true;
   const [editingConnection, setEditingConnection] = useState(false);
@@ -902,6 +990,8 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
   );
   const [navigationProfilePending, setNavigationProfilePending] = useState(false);
   const [routeStartPending, setRouteStartPending] = useState(false);
+  const [linkResumePending, setLinkResumePending] = useState(false);
+  const [linkResumeError, setLinkResumeError] = useState("");
   const [routeStartError, setRouteStartError] = useState("");
   const [routePreparationId, setRoutePreparationId] = useState<number>();
   const [patrolStartPending, setPatrolStartPending] = useState(false);
@@ -1215,31 +1305,6 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
 
       {/* ── CONTROL MANUAL ─────────────────────────────────────────── */}
       <NavSidebarCollapsibleSection title="CONTROL MANUAL" className="nav-sidebar-control-section nav-sidebar-manual-section">
-        <button
-          type="button"
-          className={joinClassNames("ncb-wide", "sec-btn", (operatorUser || spectator) ? navState.controlLocked && "nav-emergency-active" : !navState.controlLocked && "active")}
-          aria-pressed={operatorUser || spectator ? navState.controlLocked : undefined}
-          disabled={!connState.connected}
-          onClick={async () => {
-            try {
-              if (navState.controlLocked && !spectator) {
-                await navService.unlockControls();
-                emitInfo("Controles desbloqueados");
-              } else {
-                await navService.lockControls();
-                emitInfo("Controles bloqueados");
-              }
-            } catch (error) {
-              emitError(`Control lock update failed: ${String(error)}`);
-            }
-          }}
-        >
-          <ButtonFace
-            icon={<NavGlyph kind="manual" />}
-            label={operatorUser || spectator ? "Parada de emergencia" : navState.controlLocked ? "DESBLOQUEAR CONTROLES" : "BLOQUEAR CONTROLES"}
-            meta={navState.controlLocked ? lockReasonText : "Control habilitado"}
-          />
-        </button>
         <fieldset className="nav-spectator-controls" disabled={spectator}>
         <button
           type="button"
@@ -1302,7 +1367,34 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
             <span>{patrolPaused ? "Patrulla pausada" : routePaused ? "Ruta pausada" :
               patrolMission.active ? formatPatrolMissionPhase(patrolMission.phase) : formatRouteStatus(routeMission.status)}</span>
           ) : null}
-          {!missionActive ? (
+          {navState.remoteLinkStatus && (
+            <div className="nav-sidebar-execution-option">
+              <p role="status">{navState.remoteLinkStatus === "paused"
+                ? "Pausa por pérdida de enlace. Esperando reconexión."
+                : "Pausa por pérdida de enlace."}</p>
+              <button
+                type="button"
+                className="ncb-wide send-btn"
+                disabled={navState.remoteLinkStatus !== "resume_available" || navState.controlLocked
+                  || !connState.connected || linkResumePending}
+                onClick={async () => {
+                  setLinkResumePending(true);
+                  setLinkResumeError("");
+                  try {
+                    await navService.resumeRemoteLink();
+                  } catch (error) {
+                    setLinkResumeError(error instanceof Error ? error.message : String(error));
+                  } finally {
+                    setLinkResumePending(false);
+                  }
+                }}
+              >
+                {linkResumePending ? "CONTINUANDO…" : "CONTINUAR"}
+              </button>
+              {linkResumeError && <p role="alert">{linkResumeError}</p>}
+            </div>
+          )}
+          {!missionActive && !navState.remoteLinkStatus ? (
             <>
               {!patrolPaused && !preparingPatrol ? (
                 <div className="nav-sidebar-execution-option">
@@ -2380,6 +2472,7 @@ function registerServices(
   });
   connectionService.subscribe((state) => {
     if (!state.connected) {
+      navigationService.setRemoteStopEnabled(false);
       navigationService.applyLocalControlLock(true, "DISCONNECTED");
     }
   });
@@ -2819,6 +2912,12 @@ export function createNavigationModule(): CockpitModule {
         service: new MissionAlertSound(navigationService)
       });
       registerCommands(ctx, navigationService, connectionService);
+      ctx.contributions.register({
+        id: "toolbar.control-lock",
+        slot: "toolbar",
+        label: "Bloqueo de controles",
+        renderCenter: () => <ControlLockToolbar runtime={ctx} />
+      });
       registerSidebarPanels(ctx);
       registerModals(ctx);
 

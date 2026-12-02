@@ -130,7 +130,7 @@ test("preserving the route requires fresh autonomous evidence and does not invok
   assert.equal(control.permits(first.id, "first", "drive"), false);
 });
 
-test("spectator frames allow snapshots and a canonical emergency stop only", () => {
+test("spectator frames allow snapshots, locking and a canonical remote stop", () => {
   const control = createRoverControl({ stop: async () => stopped });
   const owner = control.open("same-session", "admin");
   const viewer = control.open("same-session", "admin");
@@ -138,9 +138,12 @@ test("spectator frames allow snapshots and a canonical emergency stop only", () 
   const filter = (message) => authorizeNavigationFrame(
     control, viewer.id, "same-session", Buffer.from(JSON.stringify(message)), false
   );
-  for (const op of ["set_manual_cmd", "set_route_ll", "set_patrol_ll", "save_route", "delete_route", "control_heartbeat"]) {
+  for (const op of ["set_manual_cmd", "set_route_ll", "set_patrol_ll", "save_route", "delete_route", "control_heartbeat", "rearm_remote_stop"]) {
     assert.equal(filter({ op }), null);
   }
+  assert.deepEqual(JSON.parse(filter({
+    op: "activate_remote_stop", client_req_id: "remote-stop", payload: { release: true }
+  })), { op: "activate_remote_stop", client_req_id: "remote-stop" });
   assert.equal(filter({ op: "set_control_lock", locked: false }), null);
   assert.equal(filter({ op: "set_control_lock", payload: { locked: true } }), null);
   assert.deepEqual(JSON.parse(filter({

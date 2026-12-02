@@ -185,7 +185,7 @@ export function AppShell({ runtime, layoutMode = "default" }: AppShellProps): JS
   useEffect(() => {
     emitProjection(
       "toolbar",
-      toolbarMenus.map((menu) => ({
+      toolbarMenus.filter((menu) => !menu.renderCenter).map((menu) => ({
         id: menu.id,
         label: menu.label,
         commandId: menu.commandId,

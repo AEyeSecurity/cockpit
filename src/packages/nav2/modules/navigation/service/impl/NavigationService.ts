@@ -236,6 +236,9 @@ export interface NavigationState {
   manualBrakeHeld: boolean;
   cameraStreamConnected: boolean;
   controlLocked: boolean;
+  remoteLinkStatus?: "paused" | "resume_available" | "resuming";
+  remoteStopEnabled: boolean;
+  remoteStopStatus: "idle" | "pending" | "accepted" | "unconfirmed" | "stopping" | "braking" | "stopped" | "unknown" | "rearm_available" | "cancel_failed" | "rearming";
   controlLockReason: string;
   unlockGraceUntilMs: number;
   recording: RecordingState;
@@ -1175,6 +1178,7 @@ export class NavigationService {
   private routeDraftGeneration = 0;
   private routeRequests = 0;
   private savedRouteSnapshotKey: string | null = null;
+  private remoteStopRequestId = 0;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatCount = 0;
   private missionRefreshPending = false;
@@ -1225,6 +1229,8 @@ export class NavigationService {
     manualBrakeHeld: false,
     cameraStreamConnected: false,
     controlLocked: true,
+    remoteStopEnabled: false,
+    remoteStopStatus: "idle",
     controlLockReason: "locked",
     unlockGraceUntilMs: 0,
     recording: {
@@ -1301,6 +1307,23 @@ export class NavigationService {
       subscribePatrolStatus?: (callback: (message: Record<string, unknown>) => void) => () => void;
     };
     dispatcher.subscribeState?.((message) => {
+      this.setRemoteStopEnabled(message.remote_stop_enabled === true);
+      const link = message.remote_link_status;
+      const remoteLinkStatus = link === "paused" || link === "resume_available" || link === "resuming"
+        ? link : undefined;
+      if (remoteLinkStatus !== this.state.remoteLinkStatus) {
+        this.state = { ...this.state, remoteLinkStatus };
+        this.emit();
+      }
+      const status = message.remote_stop_status;
+      if (this.state.remoteStopEnabled && this.state.remoteStopStatus !== "pending"
+          && this.state.remoteStopStatus !== "rearming"
+          && (status === "idle" || status === "stopping" || status === "braking" || status === "stopped"
+            || status === "unknown" || status === "rearm_available" || status === "cancel_failed")
+          && this.state.remoteStopStatus !== status) {
+        this.state = { ...this.state, remoteStopStatus: status };
+        this.emit();
+      }
       this.applyControlLockPayload(message);
       this.applyManualControlPayload(message);
       this.applyRecordingCountPayload(message);
@@ -2526,6 +2549,62 @@ export class NavigationService {
       cameraStreamConnected: next
     };
     this.emit();
+  }
+
+  setRemoteStopEnabled(enabled: boolean): void {
+    if (this.state.remoteStopEnabled === enabled) return;
+    this.remoteStopRequestId += 1;
+    this.state = { ...this.state, remoteStopEnabled: enabled, remoteStopStatus: "idle" };
+    this.emit();
+  }
+
+  async activateRemoteStop(): Promise<void> {
+    if (!this.state.remoteStopEnabled || this.state.remoteStopStatus === "pending") return;
+    const requestId = ++this.remoteStopRequestId;
+    this.state = { ...this.state, remoteStopStatus: "pending" };
+    this.emit();
+    let status: NavigationState["remoteStopStatus"] = "unconfirmed";
+    try {
+      const response = await this.robotDispatcher.requestRemoteStop();
+      if (response.op === "ack" && response.ok === true && response.request === "activate_remote_stop") {
+        status = "accepted";
+      }
+    } finally {
+      if (requestId === this.remoteStopRequestId) {
+        this.state = { ...this.state, remoteStopStatus: status };
+        this.emit();
+      }
+    }
+  }
+
+  async resumeRemoteLink(): Promise<void> {
+    if (this.state.controlLocked || this.state.remoteLinkStatus !== "resume_available") {
+      throw new Error("La continuación requiere el mando y una conexión recuperada.");
+    }
+    const response = await this.robotDispatcher.requestResumeRemoteLink();
+    if (response.op !== "ack" || response.request !== "resume_remote_link" || response.ok !== true) {
+      throw new Error(response.error || "El rover todavía no confirmó la continuación.");
+    }
+  }
+
+  async rearmRemoteStop(): Promise<void> {
+    if (!this.state.remoteStopEnabled || this.state.controlLocked
+        || this.state.remoteStopStatus !== "rearm_available") return;
+    const requestId = ++this.remoteStopRequestId;
+    this.state = { ...this.state, remoteStopStatus: "rearming" };
+    this.emit();
+    let status: NavigationState["remoteStopStatus"] = "unconfirmed";
+    try {
+      const response = await this.robotDispatcher.requestRemoteRearm();
+      if (response.op === "ack" && response.request === "rearm_remote_stop" && response.ok === true) {
+        status = "idle";
+      }
+    } finally {
+      if (requestId === this.remoteStopRequestId) {
+        this.state = { ...this.state, remoteStopStatus: status };
+        this.emit();
+      }
+    }
   }
 
   async lockControls(): Promise<void> {
