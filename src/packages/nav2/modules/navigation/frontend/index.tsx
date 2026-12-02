@@ -929,6 +929,7 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
     <div className="nav-toolbar-control-lock">
       <button
         type="button"
+        className={locked ? "nav-toolbar-unlock" : undefined}
         disabled={!connected || pending || (spectator && locked)}
         title={title}
         onClick={async () => {

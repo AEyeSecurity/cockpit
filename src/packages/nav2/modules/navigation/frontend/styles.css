@@ -8410,6 +8410,19 @@ pre {
   border-color: #9eb4cf;
 }
 
+/* Highlight operator action only while it is available. */
+.nav-toolbar-control-lock > .nav-toolbar-unlock:not(:disabled) {
+  background: #ffd36b;
+  border-color: #c98a14;
+  color: #432b04;
+  font-weight: 700;
+}
+
+.nav-toolbar-control-lock > .nav-toolbar-unlock:hover:not(:disabled) {
+  background: #ffca4d;
+  border-color: #a96d0a;
+}
+
 .nav-toolbar-control-lock > button:focus-visible {
   outline: 2px solid #245bb7;
   outline-offset: 2px;
