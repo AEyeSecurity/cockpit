@@ -33,6 +33,9 @@ export function authorizeNavigationFrame(control, instanceId, sessionId, frame, 
     return JSON.stringify({ ...ids, op: message.op, camera: message.camera, start: message.start, end: message.end });
   }
   if (readOperations.has(message.op)) return JSON.stringify({ ...ids, op: message.op });
+  if (message.op === "activate_remote_stop" && control.permits(instanceId, sessionId, "stop")) {
+    return JSON.stringify({ ...ids, op: message.op });
+  }
   if (message.op === "set_control_lock" && message.locked === true &&
       control.permits(instanceId, sessionId, "stop")) {
     return JSON.stringify({ ...ids, op: "set_control_lock", locked: true });

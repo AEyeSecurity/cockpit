@@ -107,6 +107,8 @@ function createNavigationState(): NavigationState {
     manualBrakeHeld: false,
     cameraStreamConnected: false,
     controlLocked: false,
+    remoteStopEnabled: false,
+    remoteStopStatus: "idle",
     controlLockReason: "",
     unlockGraceUntilMs: 0,
     recording: { active: false, count: 0, lastMessage: "" },

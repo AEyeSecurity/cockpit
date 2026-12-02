@@ -8382,3 +8382,75 @@ pre {
   color: #fff;
   font-weight: 600;
 }
+
+.nav-toolbar-control-lock {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #203956;
+  font-size: 12px;
+}
+
+.nav-toolbar-control-lock > button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid #cfdeed;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nav-toolbar-control-lock > button:hover:not(:disabled) {
+  background: #e5edf7;
+  border-color: #9eb4cf;
+}
+
+.nav-toolbar-control-lock > button:focus-visible {
+  outline: 2px solid #245bb7;
+  outline-offset: 2px;
+}
+
+.nav-toolbar-control-lock > button:disabled {
+  color: #576b82;
+  cursor: default;
+}
+
+.nav-toolbar-control-lock > :is(.nav-toolbar-remote-stop, .nav-toolbar-rearm) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 122px;
+  min-height: 34px;
+  margin-inline-start: 4px;
+  line-height: 1.15;
+}
+
+.nav-toolbar-control-lock > .nav-toolbar-remote-stop {
+  border-color: #a31c25;
+  background: #b4232d;
+  color: #fff;
+  line-height: 1.15;
+}
+
+.nav-toolbar-control-lock > .nav-toolbar-remote-stop:hover:not(:disabled) {
+  border-color: #861720;
+  background: #951c25;
+}
+
+.nav-toolbar-control-lock > .nav-toolbar-remote-stop:disabled {
+  background: #f5dadd;
+  border-color: #db9ba1;
+  color: #7d2730;
+}
+
+:is(.nav-toolbar-remote-stop, .nav-toolbar-rearm) > span {
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: none;
+}

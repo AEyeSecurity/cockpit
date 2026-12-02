@@ -11,6 +11,7 @@ interface ToolbarMenuProps {
 }
 
 export function ToolbarMenu({ runtime, menus, trailing }: ToolbarMenuProps): JSX.Element {
+  const center = menus.filter((menu) => menu.renderCenter);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
 
@@ -41,7 +42,7 @@ export function ToolbarMenu({ runtime, menus, trailing }: ToolbarMenuProps): JSX
   }, [openMenuId]);
 
   return (
-    <header ref={rootRef} className="top-toolbar toolbar">
+    <header ref={rootRef} className={center.length ? "top-toolbar toolbar toolbar-has-center" : "top-toolbar toolbar"}>
       <div className="toolbar-left">
         <div className="toolbar-brand">
           <img src={logo} alt={runtime.env.appName} className="app-logo toolbar-logo" />
@@ -51,7 +52,7 @@ export function ToolbarMenu({ runtime, menus, trailing }: ToolbarMenuProps): JSX
           </div>
         </div>
         <nav className="toolbar-menus">
-          {menus.map((menu) => (
+          {menus.filter((menu) => !menu.renderCenter).map((menu) => (
             <div key={menu.id} className={`toolbar-menu dd-wrap ${openMenuId === menu.id ? "open" : ""}`}>
               <button
                 type="button"
@@ -85,6 +86,11 @@ export function ToolbarMenu({ runtime, menus, trailing }: ToolbarMenuProps): JSX
           ))}
         </nav>
       </div>
+      {center.length > 0 && (
+        <div className="toolbar-center">
+          {center.map((item) => <div key={item.id}>{item.renderCenter?.()}</div>)}
+        </div>
+      )}
       {trailing && <div className="toolbar-right">{trailing}</div>}
     </header>
   );

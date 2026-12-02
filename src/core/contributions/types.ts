@@ -53,6 +53,7 @@ export interface ToolbarContribution extends BaseContribution {
   readonly label: string;
   readonly commandId?: string;
   readonly items?: ToolbarItemContribution[];
+  readonly renderCenter?: () => ReactNode;
 }
 
 export interface ToolbarItemContribution {

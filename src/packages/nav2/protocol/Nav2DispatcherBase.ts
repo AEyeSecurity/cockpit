@@ -102,7 +102,7 @@ export abstract class Nav2DispatcherBase extends DispatcherBase {
 
     if (message.op !== "ack") return null;
     const request = typeof message.request === "string" ? message.request.trim() : "";
-    if (!request) return null;
+    if (!request || (request === "activate_remote_stop" || request === "rearm_remote_stop" || request === "resume_remote_link")) return null;
     const pendingIds = this.pendingIdsByRequest.get(request) ?? [];
     return pendingIds[0] ?? null;
   }

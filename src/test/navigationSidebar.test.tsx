@@ -78,7 +78,7 @@ describe("navigation sidebar and route editor", () => {
     expect(screen.getAllByText("EDITAR / AÑADIR PUNTOS")).toHaveLength(1);
     expect(screen.getByRole("combobox", { name: "Abrir ruta guardada" })).toBeDisabled();
     expect(screen.getByText("RUTA AUTOMÁTICA")).toBeInTheDocument();
-    expect(screen.getByText("Parada de emergencia")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /bloquear controles/i })).not.toBeInTheDocument();
   });
 
   it("shows the complete saved-route list above the waypoint editor", async () => {
@@ -107,11 +107,12 @@ describe("navigation sidebar and route editor", () => {
     expect(Array.from(routePicker.options).map((option) => option.value).filter(Boolean)).toEqual(routeNames);
   });
 
-  it("restores the connected operator control-lock toggle", async () => {
-    const runtime = await bootstrapApp();
-    const navigationSidebar = runtime.contributions.get("nav2.sidebar.navigation");
-    if (!navigationSidebar || navigationSidebar.slot !== "sidebar") throw new Error("Navigation sidebar contribution not registered");
-    render(<>{navigationSidebar.render()}</>);
+  it.each([false, true])("uses the same global control-lock labels with operatorUser=%s", async (operatorUser) => {
+    const runtime = await bootstrapApp({ operatorUser });
+    const toolbar = runtime.contributions.get("nav2.toolbar.control-lock");
+    if (toolbar?.slot !== "toolbar" || !toolbar.renderCenter) throw new Error("Control lock toolbar not registered");
+    render(<>{toolbar.renderCenter()}</>);
+    expect(screen.getByRole("button", { name: "Desbloquear controles" })).toBeDisabled();
 
     const navigationService = runtime.services.getService<NavigationService>("nav2.service.navigation");
     const connectionService = runtime.services.getService<{
@@ -125,10 +126,86 @@ describe("navigation sidebar and route editor", () => {
     const lock = vi.spyOn(navigationService, "lockControls").mockImplementation(async () => {
       navigationService.applyLocalControlLock(true, "locked");
     });
-    fireEvent.click(screen.getByText("DESBLOQUEAR CONTROLES").closest("button") as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", { name: "Desbloquear controles" }));
     await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
-    fireEvent.click(screen.getByText("BLOQUEAR CONTROLES").closest("button") as HTMLButtonElement);
+    fireEvent.click(screen.getByRole("button", { name: "Bloquear controles" }));
     await waitFor(() => expect(lock).toHaveBeenCalledOnce());
+  });
+
+  it("offers remote stop with locked controls only when the server advertises it", async () => {
+    const runtime = await bootstrapApp({ operatorUser: true });
+    const toolbar = runtime.contributions.get("nav2.toolbar.control-lock");
+    if (toolbar?.slot !== "toolbar" || !toolbar.renderCenter) throw new Error("Control lock toolbar not registered");
+
+    const dispatcher = runtime.dispatchers.get("nav2.dispatcher.robot")!.dispatcher as RobotDispatcher;
+    const connection = runtime.services.getService<{
+      applyTransportStatus: (status: { connected: boolean; intentional: boolean; reason: string }) => void;
+    }>("nav2.service.connection");
+    render(<>{toolbar.renderCenter()}</>);
+    act(() => connection.applyTransportStatus({ connected: true, intentional: false, reason: "" }));
+    expect(screen.queryByRole("button", { name: "Detener robot" })).not.toBeInTheDocument();
+    act(() => dispatcher.handleIncoming({ op: "state", remote_stop_enabled: true }, dispatcher.transportId));
+
+    const stop = screen.getByRole("button", { name: "Detener robot" });
+    expect(screen.getByRole("button", { name: "Desbloquear controles" })).toBeEnabled();
+    const request = vi.spyOn(dispatcher, "requestRemoteStop")
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce({ op: "ack", request: "activate_remote_stop", ok: true });
+    fireEvent.click(stop);
+    expect(stop).toBeDisabled();
+    expect(await screen.findByText("Parada sin confirmar")).toBeInTheDocument();
+    fireEvent.click(stop);
+    expect(await screen.findByText("Orden aceptada")).toBeInTheDocument();
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("button", { name: "Desbloquear controles" })).toBeEnabled();
+
+    act(() => dispatcher.handleIncoming({
+      op: "state", remote_stop_enabled: true, remote_stop_status: "rearm_available"
+    }, dispatcher.transportId));
+    const rearm = screen.getByRole("button", { name: "Rearmar" });
+    expect(rearm).toBeDisabled();
+    const navigation = runtime.services.getService<NavigationService>("nav2.service.navigation");
+    act(() => navigation.applyLocalControlLock(false, "operator"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const rearmRequest = vi.spyOn(dispatcher, "requestRemoteRearm")
+      .mockResolvedValue({ op: "ack", request: "rearm_remote_stop", ok: true });
+    try {
+      fireEvent.click(rearm);
+      expect(rearmRequest).not.toHaveBeenCalled();
+      fireEvent.click(rearm);
+      expect(await screen.findByRole("button", { name: "Detener robot" })).toBeEnabled();
+      expect(rearmRequest).toHaveBeenCalledOnce();
+    } finally {
+      confirm.mockRestore();
+    }
+
+    act(() => connection.applyTransportStatus({ connected: false, intentional: false, reason: "" }));
+    expect(screen.queryByRole("button", { name: "Detener robot" })).not.toBeInTheDocument();
+  });
+
+  it("requires recovered link and control before requesting continuation", async () => {
+    const runtime = await bootstrapApp({ operatorUser: true });
+    const sidebar = runtime.contributions.get("nav2.sidebar.navigation");
+    if (sidebar?.slot !== "sidebar") throw new Error("Navigation sidebar not registered");
+    const dispatcher = runtime.dispatchers.get("nav2.dispatcher.robot")!.dispatcher as RobotDispatcher;
+    const navigation = runtime.services.getService<NavigationService>("nav2.service.navigation");
+    const connection = runtime.services.getService<{
+      applyTransportStatus: (status: { connected: boolean; intentional: boolean; reason: string }) => void;
+    }>("nav2.service.connection");
+    const resume = vi.spyOn(dispatcher, "requestResumeRemoteLink")
+      .mockResolvedValue({ op: "ack", request: "resume_remote_link", ok: true });
+    render(<>{sidebar.render()}</>);
+    act(() => connection.applyTransportStatus({ connected: true, intentional: false, reason: "" }));
+    const state = (status: string) =>
+      dispatcher.handleIncoming({ op: "state", remote_link_status: status }, dispatcher.transportId);
+    act(() => state("paused"));
+    const button = screen.getByRole("button", { name: "CONTINUAR" });
+    expect(button).toBeDisabled();
+    act(() => state("resume_available"));
+    expect(button).toBeDisabled();
+    act(() => navigation.applyLocalControlLock(false, "operator"));
+    fireEvent.click(button);
+    await waitFor(() => expect(resume).toHaveBeenCalledOnce());
   });
 
   it("shows only the simple-route action when a regular route can run", async () => {
