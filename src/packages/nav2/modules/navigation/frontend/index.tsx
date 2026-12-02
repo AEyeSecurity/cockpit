@@ -920,6 +920,8 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
   }[remoteStopStatus];
   const rearm = remoteStopStatus === "rearm_available" || remoteStopStatus === "rearming";
   const stopping = remoteStopStatus === "stopping" || remoteStopStatus === "braking" || remoteStopStatus === "stopped";
+  const stopEngaged = stopping || remoteStopStatus === "pending"
+    || remoteStopStatus === "accepted" || remoteStopStatus === "cancel_failed";
   const stopLabel = rearm ? "Rearmar"
     : remoteStopStatus === "braking" ? "Frenando…"
     : remoteStopStatus === "stopped" ? "Robot detenido" : "Detener robot";
@@ -952,6 +954,8 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
         <button
           type="button"
           className={rearm ? "nav-toolbar-rearm" : "nav-toolbar-remote-stop"}
+          data-engaged={!rearm && stopEngaged}
+          title={stopStatusText || undefined}
           aria-label={stopLabel}
           disabled={!connected || !stopPermitted || remoteStopStatus === "pending"
             || stopping || remoteStopStatus === "rearming"
@@ -966,9 +970,11 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
             });
           }}
         >
-          <strong>{stopLabel}</strong>
-          {stopStatusText && <span aria-live="polite">{stopStatusText}</span>}
+          {stopLabel}
         </button>
+      )}
+      {remoteStopEnabled && (
+        <span className="nav-toolbar-stop-announcement" role="status">{stopStatusText}</span>
       )}
     </div>
   );

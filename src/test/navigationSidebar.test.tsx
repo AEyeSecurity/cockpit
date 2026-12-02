@@ -156,6 +156,8 @@ describe("navigation sidebar and route editor", () => {
     expect(await screen.findByText("Parada sin confirmar")).toBeInTheDocument();
     fireEvent.click(stop);
     expect(await screen.findByText("Orden aceptada")).toBeInTheDocument();
+    expect(stop).toHaveTextContent(/^Detener robot$/);
+    expect(stop).toHaveAttribute("data-engaged", "true");
     expect(request).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("button", { name: "Desbloquear controles" })).toBeEnabled();
 
@@ -164,6 +166,7 @@ describe("navigation sidebar and route editor", () => {
     }, dispatcher.transportId));
     const rearm = screen.getByRole("button", { name: "Rearmar" });
     expect(rearm).toBeDisabled();
+    expect(rearm).toHaveTextContent(/^Rearmar$/);
     const navigation = runtime.services.getService<NavigationService>("nav2.service.navigation");
     act(() => navigation.applyLocalControlLock(false, "operator"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
