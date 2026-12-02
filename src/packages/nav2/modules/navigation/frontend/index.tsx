@@ -906,7 +906,7 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
     : "Permiso de mando desde Cockpit";
   const stopPermitted = !roverAccess || spectator || roverAccess.access?.mode === "controller";
   const stopStatusText = {
-    idle: "Simulación",
+    idle: "",
     pending: "Enviando orden…",
     accepted: "Orden aceptada",
     unconfirmed: "Parada sin confirmar",
@@ -967,7 +967,7 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
           }}
         >
           <strong>{stopLabel}</strong>
-          <span aria-live="polite">{stopStatusText}</span>
+          {stopStatusText && <span aria-live="polite">{stopStatusText}</span>}
         </button>
       )}
     </div>
