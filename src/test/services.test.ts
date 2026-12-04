@@ -1336,6 +1336,38 @@ describe("services", () => {
     await service.setManualMode(false);
   });
 
+  it("samples proportional joystick input and clears it on release and control lock", async () => {
+    vi.useFakeTimers();
+    try {
+      const dispatcher = {
+        requestManualMode: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
+        requestManualCommand: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
+        requestControlLock: vi.fn().mockResolvedValue({ op: "ack", ok: true })
+      };
+      const service = new NavigationService(dispatcher as never, {
+        linearSpeed: 1.2, steeringAngleDeg: 20, loopIntervalMs: 50
+      });
+      await service.unlockControls();
+      await service.setManualMode(true);
+      service.setManualJoystick(0.5, -0.5);
+      await vi.advanceTimersByTimeAsync(50);
+      expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0.6, expect.any(Number), false);
+      expect(dispatcher.requestManualCommand.mock.lastCall?.[1]).toBeLessThan(0);
+
+      service.releaseManualJoystick();
+      expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);
+
+      service.setManualJoystick(1, 0);
+      await service.lockControls();
+      await service.unlockControls();
+      await service.setManualMode(true);
+      expect(dispatcher.requestManualCommand).toHaveBeenLastCalledWith(0, 0, false);
+      await service.setManualMode(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("initializes manual defaults in NavigationService constructor", () => {
     const dispatcher = {
       requestGoal: vi.fn(),

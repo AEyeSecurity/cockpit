@@ -1182,6 +1182,7 @@ export class NavigationService {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatCount = 0;
   private missionRefreshPending = false;
+  private manualJoystick: { throttle: number; steering: number } | null = null;
   private manualLoopTimer: ReturnType<typeof setInterval> | null = null;
   private manualLoopIntervalMs: number;
   private manualLinearMin = DEFAULT_MANUAL_LINEAR_MIN;
@@ -3456,6 +3457,22 @@ export class NavigationService {
     this.emit();
   }
 
+  setManualJoystick(throttle: number, steering: number): void {
+    if (this.state.controlLocked || !this.state.manualMode || this.state.manualDisablePending) return;
+    if (!Number.isFinite(throttle) || !Number.isFinite(steering)) return;
+    this.manualJoystick = {
+      throttle: Math.max(-1, Math.min(1, throttle)),
+      steering: Math.max(-1, Math.min(1, steering))
+    };
+    // The existing manual loop samples the latest position at its normal rate.
+  }
+
+  releaseManualJoystick(): void {
+    if (!this.manualJoystick) return;
+    this.manualJoystick = null;
+    this.updateManualLoopLifecycle();
+  }
+
   setManualKeyState(key: keyof ManualKeysState, pressed: boolean): void {
     const nextPressed = pressed === true;
     if (this.state.manualKeys[key] === nextPressed) return;
@@ -3749,6 +3766,7 @@ export class NavigationService {
   }
 
   private clearManualIntent(): void {
+    this.manualJoystick = null;
     this.state = {
       ...this.state,
       manualKeys: {
@@ -3822,8 +3840,8 @@ export class NavigationService {
       const reverse = this.state.manualKeys.s ? 1 : 0;
       const left = this.state.manualKeys.a ? 1 : 0;
       const right = this.state.manualKeys.d ? 1 : 0;
-      linear = (forward - reverse) * this.state.manualLinearSpeed;
-      const steeringAngleDeg = (left - right) * this.state.manualSteeringAngleDeg;
+      linear = (this.manualJoystick?.throttle ?? (forward - reverse)) * this.state.manualLinearSpeed;
+      const steeringAngleDeg = (this.manualJoystick?.steering ?? (left - right)) * this.state.manualSteeringAngleDeg;
       angular = ackermannYawRateFromSteering(linear, steeringAngleDeg);
     }
 
