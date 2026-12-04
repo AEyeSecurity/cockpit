@@ -129,7 +129,7 @@ interface TelemetryServiceLike {
 
 function getTelemetryService(runtime: ModuleContext): TelemetryServiceLike | null {
   try {
-    return runtime.services.getService<TelemetryServiceLike>(TELEMETRY_SERVICE_ID);
+    return runtime.getService<TelemetryServiceLike>(TELEMETRY_SERVICE_ID);
   } catch {
     return null;
   }
@@ -886,9 +886,9 @@ function ConnectionStatusFooterItem({ runtime }: { runtime: ModuleContext }): JS
   );
 }
 
-function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Element {
-  const navigation = runtime.services.getService<NavigationService>(NAVIGATION_SERVICE_ID);
-  const connection = runtime.services.getService<ConnectionService>(CONNECTION_SERVICE_ID);
+export function ControlLockToolbar({ runtime, hideLock = false }: { runtime: ModuleContext; hideLock?: boolean }): JSX.Element {
+  const navigation = runtime.getService<NavigationService>(NAVIGATION_SERVICE_ID);
+  const connection = runtime.getService<ConnectionService>(CONNECTION_SERVICE_ID);
   const roverAccess = useRoverAccessContext();
   const spectator = roverAccess?.access?.mode === "spectator";
   const [navigationState, setNavigationState] = useState(navigation.getState());
@@ -927,6 +927,7 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
     : remoteStopStatus === "stopped" ? "Robot detenido" : "Detener robot";
   return (
     <div className="nav-toolbar-control-lock">
+      {!hideLock && <>
       <button
         type="button"
         className={locked ? "nav-toolbar-unlock" : undefined}
@@ -951,6 +952,7 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
         {pending ? "Actualizando controles…" : label}
       </button>
       {failed && <span role="status">Cambio sin confirmar</span>}
+      </>}
       {remoteStopEnabled && (
         <button
           type="button"
@@ -981,12 +983,12 @@ function ControlLockToolbar({ runtime }: { runtime: ModuleContext }): JSX.Elemen
   );
 }
 
-function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.Element {
+export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: ModuleContext; mobileSection?: "connection" | "mission" }): JSX.Element {
   const operatorUser = runtime.env.operatorUser === true;
   const [editingConnection, setEditingConnection] = useState(false);
   const [savedRouteMessage, setSavedRouteMessage] = useState("");
-  const navService = runtime.services.getService<NavigationService>(NAVIGATION_SERVICE_ID);
-  const connService = runtime.services.getService<ConnectionService>(CONNECTION_SERVICE_ID);
+  const navService = runtime.getService<NavigationService>(NAVIGATION_SERVICE_ID);
+  const connService = runtime.getService<ConnectionService>(CONNECTION_SERVICE_ID);
   const telemetryService = getTelemetryService(runtime);
   const [navState, setNavState] = useState<NavigationState>(navService.getState());
   const [connState, setConnState] = useState(connService.getState());
@@ -1133,6 +1135,7 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
     runtime.eventBus.emit("console.event", { level: "error", text, timestamp: Date.now() });
   };
   const startMission = async (kind: "route" | "patrol"): Promise<void> => {
+    if (mobileSection && !window.confirm(kind === "patrol" ? "¿Iniciar patrulla?" : "¿Iniciar ruta?")) return;
     if (kind === "patrol") {
       if (patrolStartDisabled) return;
       setPatrolPreparationId(undefined);
@@ -1166,10 +1169,8 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
       setRouteStartPending(false);
     }
   };
-  return (
-    <div className="nav-sidebar">
-
-      <NavSidebarCollapsibleSection title="CONEXIÓN" className="nav-sidebar-connection-section">
+  const connectionSection = (
+      <NavSidebarCollapsibleSection title="CONEXIÓN" defaultCollapsed={!mobileSection} className="nav-sidebar-connection-section">
         {!operatorUser && !runtime.env.roverControlCsrf && <select
           className="connection-preset-select"
           value={connState.preset}
@@ -1266,96 +1267,8 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
         {spectator && roverAccess?.access?.canTake && <button type="button" className="bt sec-btn" disabled={roverAccess?.busy}
           onClick={() => void roverAccess.choose("take")}>Tomar control y frenar</button>}
       </NavSidebarCollapsibleSection>
-
-      <fieldset className="nav-spectator-controls" disabled={spectator}>
-      <NavSidebarCollapsibleSection
-        title="RUTA ACTUAL"
-        badge={<span className={joinClassNames("waypoint-badge", wps === 0 && "empty")}>{wps}</span>}
-        compactSummaryLabel={routeEmpty ? routeName : `${routeName}, ${wps} ${wps === 1 ? "punto" : "puntos"}, ${routeSaveStatus}`}
-        compactSummary={
-          <span className="nav-sidebar-compact-route" title={routeEmpty ? routeName : `Ruta actual · ${routeName} · ${routeSaveStatus}`}>
-            <strong className="nav-sidebar-compact-route-name">{routeName}</strong>
-            {!routeEmpty && <span className={routeSaved ? "saved" : "pending"}>{routeSaved ? "Guardada" : "Sin guardar"}</span>}
-          </span>
-        }
-        className="nav-sidebar-route-summary-section"
-        defaultCollapsed={false}
-      >
-        <div className="nav-sidebar-route-summary">
-          <strong>{routeName}</strong>
-          {!routeEmpty && <>
-            <span>{wps} {wps === 1 ? "punto" : "puntos"} · {homeWaypointCount} HOME</span>
-            <span className={routeDirty ? "pending" : "saved"}>{routeSaveStatus}</span>
-          </>}
-          {navState.controlLocked ? <p role="status">{lockReasonText}</p> : null}
-          {operatorUser && <SavedRoutePicker state={navState} onOpen={async (name) => {
-            setSavedRouteMessage("");
-            try {
-              const message = await openSavedRoute(runtime, navService, name);
-              if (message) setSavedRouteMessage(message);
-            } catch (error) {
-              setSavedRouteMessage(String(error));
-            }
-          }} />}
-          {operatorUser && savedRouteMessage && <p role="status">{savedRouteMessage}</p>}
-          <button
-            type="button"
-            className="ncb-wide prim-btn nav-sidebar-open-route-editor"
-            onClick={() => runtime.commands.execute(ShellCommands.openWorkspace, "workspace.route-editor")}
-          >
-            <ButtonFace icon={<NavGlyph kind="route" />} label="EDITAR / AÑADIR PUNTOS" meta="Abrir editor y colocar puntos en el mapa" />
-          </button>
-        </div>
-      </NavSidebarCollapsibleSection>
-
-      </fieldset>
-
-      {/* ── CONTROL MANUAL ─────────────────────────────────────────── */}
-      <NavSidebarCollapsibleSection title="CONTROL MANUAL" className="nav-sidebar-control-section nav-sidebar-manual-section">
-        <fieldset className="nav-spectator-controls" disabled={spectator}>
-        <button
-          type="button"
-          className={joinClassNames("ncb-wide", "nav-manual-mode-btn", "send-btn", manualModeSelected && "active")}
-          title={navState.controlLocked ? lockReasonText : "Modo manual (tecla F)"}
-          disabled={navState.controlLocked}
-          onClick={async () => {
-            const next = !navState.manualMode;
-            try {
-              await navService.setManualMode(next);
-                emitInfo(next ? "Modo manual activado" : "Modo manual desactivado");
-            } catch (error) {
-              emitError(`Manual mode failed: ${String(error)}`);
-            }
-          }}
-        >
-          <ButtonFace icon={<NavGlyph kind="manual" />} label="MANUAL" meta={manualModeSelected ? "Activado" : "Desactivado"} />
-        </button>
-        <div className="nav-manual-range-stack">
-          {operatorUser ? <OperatorSpeedRange state={navState} onChange={(value) => navService.setManualLinearSpeed(value)} /> : <ManualRangeControl
-            label="Velocidad lineal"
-            unit="m/s"
-            value={navState.manualLinearSpeed}
-            min={navState.manualLinearMin}
-            max={navState.manualLinearMax}
-            step={0.01}
-            digits={2}
-            onChange={(value) => navService.setManualLinearSpeed(value)}
-          />}
-          <ManualRangeControl
-            label={operatorUser ? "Ángulo de giro" : "Ángulo de giro / radio de giro"}
-            unit="°"
-            value={navState.manualSteeringAngleDeg}
-            min={navState.manualSteeringAngleMinDeg}
-            max={navState.manualSteeringAngleMaxDeg}
-            step={0.1}
-            digits={1}
-            onChange={(value) => navService.setManualSteeringAngleDeg(value)}
-          />
-        </div>
-        </fieldset>
-      </NavSidebarCollapsibleSection>
-
-      <fieldset className="nav-spectator-controls" disabled={spectator}>
+  );
+  const missionSection = (
       <NavSidebarCollapsibleSection
         title="RUTA AUTOMÁTICA"
         className="nav-sidebar-automatic-section nav-sidebar-execution-section"
@@ -1463,6 +1376,106 @@ function NavigationSidebarPanel({ runtime }: { runtime: ModuleContext }): JSX.El
           ) : null}
         </div>
       </NavSidebarCollapsibleSection>
+  );
+  if (mobileSection === "connection") return <div className="nav-sidebar">{connectionSection}</div>;
+  if (mobileSection === "mission") return <div className="nav-sidebar">
+    <fieldset className="nav-spectator-controls" disabled={spectator}>{missionSection}</fieldset>
+  </div>;
+  return (
+    <div className="nav-sidebar">
+
+      {connectionSection}
+
+      <fieldset className="nav-spectator-controls" disabled={spectator}>
+      <NavSidebarCollapsibleSection
+        title="RUTA ACTUAL"
+        badge={<span className={joinClassNames("waypoint-badge", wps === 0 && "empty")}>{wps}</span>}
+        compactSummaryLabel={routeEmpty ? routeName : `${routeName}, ${wps} ${wps === 1 ? "punto" : "puntos"}, ${routeSaveStatus}`}
+        compactSummary={
+          <span className="nav-sidebar-compact-route" title={routeEmpty ? routeName : `Ruta actual · ${routeName} · ${routeSaveStatus}`}>
+            <strong className="nav-sidebar-compact-route-name">{routeName}</strong>
+            {!routeEmpty && <span className={routeSaved ? "saved" : "pending"}>{routeSaved ? "Guardada" : "Sin guardar"}</span>}
+          </span>
+        }
+        className="nav-sidebar-route-summary-section"
+        defaultCollapsed={false}
+      >
+        <div className="nav-sidebar-route-summary">
+          <strong>{routeName}</strong>
+          {!routeEmpty && <>
+            <span>{wps} {wps === 1 ? "punto" : "puntos"} · {homeWaypointCount} HOME</span>
+            <span className={routeDirty ? "pending" : "saved"}>{routeSaveStatus}</span>
+          </>}
+          {navState.controlLocked ? <p role="status">{lockReasonText}</p> : null}
+          {operatorUser && <SavedRoutePicker state={navState} onOpen={async (name) => {
+            setSavedRouteMessage("");
+            try {
+              const message = await openSavedRoute(runtime, navService, name);
+              if (message) setSavedRouteMessage(message);
+            } catch (error) {
+              setSavedRouteMessage(String(error));
+            }
+          }} />}
+          {operatorUser && savedRouteMessage && <p role="status">{savedRouteMessage}</p>}
+          <button
+            type="button"
+            className="ncb-wide prim-btn nav-sidebar-open-route-editor"
+            onClick={() => runtime.commands.execute(ShellCommands.openWorkspace, "workspace.route-editor")}
+          >
+            <ButtonFace icon={<NavGlyph kind="route" />} label="EDITAR / AÑADIR PUNTOS" meta="Abrir editor y colocar puntos en el mapa" />
+          </button>
+        </div>
+      </NavSidebarCollapsibleSection>
+
+      </fieldset>
+
+      {/* ── CONTROL MANUAL ─────────────────────────────────────────── */}
+      <NavSidebarCollapsibleSection title="CONTROL MANUAL" className="nav-sidebar-control-section nav-sidebar-manual-section">
+        <fieldset className="nav-spectator-controls" disabled={spectator}>
+        <button
+          type="button"
+          className={joinClassNames("ncb-wide", "nav-manual-mode-btn", "send-btn", manualModeSelected && "active")}
+          title={navState.controlLocked ? lockReasonText : "Modo manual (tecla F)"}
+          disabled={navState.controlLocked}
+          onClick={async () => {
+            const next = !navState.manualMode;
+            try {
+              await navService.setManualMode(next);
+                emitInfo(next ? "Modo manual activado" : "Modo manual desactivado");
+            } catch (error) {
+              emitError(`Manual mode failed: ${String(error)}`);
+            }
+          }}
+        >
+          <ButtonFace icon={<NavGlyph kind="manual" />} label="MANUAL" meta={manualModeSelected ? "Activado" : "Desactivado"} />
+        </button>
+        <div className="nav-manual-range-stack">
+          {operatorUser ? <OperatorSpeedRange state={navState} onChange={(value) => navService.setManualLinearSpeed(value)} /> : <ManualRangeControl
+            label="Velocidad lineal"
+            unit="m/s"
+            value={navState.manualLinearSpeed}
+            min={navState.manualLinearMin}
+            max={navState.manualLinearMax}
+            step={0.01}
+            digits={2}
+            onChange={(value) => navService.setManualLinearSpeed(value)}
+          />}
+          <ManualRangeControl
+            label={operatorUser ? "Ángulo de giro" : "Ángulo de giro / radio de giro"}
+            unit="°"
+            value={navState.manualSteeringAngleDeg}
+            min={navState.manualSteeringAngleMinDeg}
+            max={navState.manualSteeringAngleMaxDeg}
+            step={0.1}
+            digits={1}
+            onChange={(value) => navService.setManualSteeringAngleDeg(value)}
+          />
+        </div>
+        </fieldset>
+      </NavSidebarCollapsibleSection>
+
+      <fieldset className="nav-spectator-controls" disabled={spectator}>
+      {missionSection}
 
       <NavSidebarCollapsibleSection
         title="PERFIL DE NAVEGACIÓN"

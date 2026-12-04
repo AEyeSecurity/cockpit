@@ -4,6 +4,7 @@ import { AppShell } from "./app/AppShell";
 import { VscodeWebviewShell, type CockpitWebviewSlot } from "./app/VscodeWebviewShell";
 import { bootstrapApp } from "./core/bootstrap/bootstrapApp";
 import { isHostBridgeAvailable } from "./platform/host/bridge";
+import { MobileCockpit } from "./packages/nav2/modules/navigation/frontend/mobile/MobileCockpit";
 import { NavLiveWindow } from "./packages/nav2/modules/navigation/frontend/NavLiveWindow";
 import { activateSession, loadSession, SessionGate } from "./packages/identity/SessionGate";
 import { registerIdentity } from "./packages/identity/register";
@@ -23,8 +24,9 @@ declare global {
 async function start(): Promise<void> {
   const root = ReactDOM.createRoot(document.getElementById("root")!);
   const managed = import.meta.env.VITE_COCKPIT_AUTH === "required";
+  const isMobile = !isHostBridgeAvailable() && /^\/movil\/?$/.test(window.location.pathname);
   const intro = document.getElementById("cockpit-intro");
-  if (managed) intro?.remove();
+  if (managed || isMobile) intro?.remove();
   else if (intro) {
     window.setTimeout(() => {
       intro.classList.add("done");
@@ -51,7 +53,12 @@ async function start(): Promise<void> {
   const isNavLiveWindow = params.get("view") === "nav-live";
   const slot = window.__COCKPIT_WEBVIEW_SLOT__ ?? "full";
   const useVscodeFullLayout = slot === "full" && isHostBridgeAvailable();
-  const content = isNavLiveWindow ? (
+  const content = isMobile ? (
+        <>
+          <MobileCockpit runtime={runtime} />
+          <OperatorAlerts runtime={runtime} />
+        </>
+      ) : isNavLiveWindow ? (
         <NavLiveWindow runtime={runtime} />
       ) : slot === "full" ? (
         <AppShell runtime={runtime} layoutMode={useVscodeFullLayout ? "vscode" : "default"} />

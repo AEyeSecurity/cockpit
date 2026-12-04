@@ -1,0 +1,98 @@
+import { useCallback, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import type { NavigationService, NavigationState } from "../../service/impl/NavigationService";
+
+const neutral = { x: 0, y: 0 };
+
+export function MobileDrive({ service, state, enabled, canEnable, onManual, releaseKey }: {
+  service: NavigationService;
+  state: NavigationState;
+  enabled: boolean;
+  canEnable: boolean;
+  onManual: () => void;
+  releaseKey: string;
+}): JSX.Element {
+  const stick = useRef<HTMLDivElement>(null);
+  const brake = useRef<HTMLButtonElement>(null);
+  const captured = useRef<{ pointerId: number; surface: HTMLElement } | null>(null);
+  const [position, setPosition] = useState(neutral);
+  const [held, setHeld] = useState<"stick" | "brake" | null>(null);
+
+  const release = useCallback(() => {
+    const previous = captured.current;
+    if (!previous) return;
+    captured.current = null;
+    service.releaseManualJoystick();
+    if (previous.surface === brake.current) service.setManualBrakeHeld(false);
+    if (previous.surface.hasPointerCapture(previous.pointerId)) previous.surface.releasePointerCapture(previous.pointerId);
+    setPosition(neutral);
+    setHeld(null);
+  }, [service]);
+
+  useLayoutEffect(() => {
+    const visibility = () => { if (document.hidden) release(); };
+    window.addEventListener("blur", release);
+    window.addEventListener("pagehide", release);
+    window.addEventListener("resize", release);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      release();
+      window.removeEventListener("blur", release);
+      window.removeEventListener("pagehide", release);
+      window.removeEventListener("resize", release);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [enabled, release, releaseKey]);
+
+  const updateStick = (event: PointerEvent<HTMLDivElement>) => {
+    if (captured.current?.pointerId !== event.pointerId || captured.current.surface !== event.currentTarget) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const radius = Math.max(1, rect.width / 2 - 16);
+    const x = (event.clientX - rect.left - rect.width / 2) / radius;
+    const y = (event.clientY - rect.top - rect.height / 2) / radius;
+    const scale = Math.max(1, Math.hypot(x, y));
+    const dx = Math.abs(x) < 0.08 ? 0 : x / scale;
+    const dy = Math.abs(y) < 0.08 ? 0 : y / scale;
+    setPosition({ x: dx * radius, y: dy * radius });
+    service.setManualJoystick(-dy, -dx);
+  };
+
+  const capture = (event: PointerEvent<HTMLElement>, kind: "stick" | "brake") => {
+    if (!enabled || !service.getState().manualMode || service.getState().controlLocked || event.button !== 0) return false;
+    if (captured.current) {
+      if (kind !== "brake" || captured.current.surface === brake.current) return false;
+      release();
+    }
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    captured.current = { pointerId: event.pointerId, surface: event.currentTarget };
+    setHeld(kind);
+    return true;
+  };
+
+  const end = (event: PointerEvent<HTMLElement>) => {
+    if (captured.current?.pointerId === event.pointerId) release();
+  };
+
+  const angle = held === "stick" && stick.current
+    ? Math.round(position.x / Math.max(1, stick.current.clientWidth / 2 - 16) * state.manualSteeringAngleDeg)
+    : 0;
+  return <>
+    <h2>Manual</h2>
+    <div ref={stick} className="mobile-stick" role="group" aria-label="Joystick de conducción" aria-disabled={!enabled}
+      onPointerDown={event => { if (capture(event, "stick")) updateStick(event); }}
+      onPointerMove={updateStick} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
+      <span aria-hidden="true">↑</span><span aria-hidden="true">←</span>
+      <span aria-hidden="true">→</span><span aria-hidden="true">↓</span>
+      <i style={{ transform: `translate(calc(-50% + ${position.x}px), calc(-50% + ${position.y}px))` }} />
+    </div>
+    <p className="mobile-angle">Giro · {Math.abs(angle)}°{angle < 0 ? " izq." : angle > 0 ? " der." : ""}</p>
+    <button ref={brake} className="mobile-brake" type="button" disabled={!enabled} aria-pressed={held === "brake"}
+      onPointerDown={event => { if (capture(event, "brake")) service.setManualBrakeHeld(true); }}
+      onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>Freno</button>
+    <label className="mobile-speed">Velocidad máx. · {state.manualLinearSpeed.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m/s
+      <input type="range" min={state.manualLinearMin} max={state.manualLinearMax} step={0.01} value={state.manualLinearSpeed}
+        disabled={!enabled || held !== null} onChange={event => service.setManualLinearSpeed(Number(event.target.value))} />
+    </label>
+    {!state.manualMode && <button type="button" disabled={!canEnable} onClick={onManual}>Activar mando manual</button>}
+  </>;
+}
