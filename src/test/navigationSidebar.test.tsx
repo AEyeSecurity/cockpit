@@ -276,8 +276,6 @@ describe("navigation sidebar and route editor", () => {
     publish(true, true);
     expect(navigation.getState().manualMode).toBe(false);
     expect(screen.getByText(kind === "patrol" ? "Patrulla pausada" : "Ruta pausada")).toBeVisible();
-    expect(screen.getByRole("button", { name })).toBeDisabled();
-    publish(true);
     const start = screen.getByRole("button", { name });
     expect(start).toBeEnabled();
     fireEvent.click(start);

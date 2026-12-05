@@ -55,6 +55,45 @@ describe("services", () => {
     expect(service.getState().navigationStartProfile).toBe("rural");
   });
 
+  it.each(["route", "patrol"] as const)("starts a %s only after the Rover releases manual mode", async (kind) => {
+    let confirmRelease!: (ack: { op: string; ok: boolean }) => void;
+    const requestMission = vi.fn().mockResolvedValue({ op: "ack", ok: true, preparation_id: 7 });
+    const dispatcher = {
+      requestManualMode: vi.fn().mockResolvedValueOnce({ op: "ack", ok: true })
+        .mockResolvedValueOnce({ op: "ack", ok: false, error: "Manual release rejected" })
+        .mockImplementationOnce(() => new Promise((resolve) => { confirmRelease = resolve; })),
+      requestNavigationProfile: vi.fn().mockResolvedValue({ op: "ack", ok: true }),
+      requestRouteMission: requestMission,
+      requestPatrolMission: requestMission
+    };
+    const service = new NavigationService(dispatcher as never);
+    service.applyLocalControlLock(false, "unlocked");
+    service.queueWaypoint({ x: 10, y: 10 });
+    service.queueWaypoint({ x: 20, y: 20 });
+    if (kind === "patrol") {
+      service.queueWaypoint({ x: 30, y: 30, role: "home" });
+      service.useQueuedWaypointsAsPatrolLoop();
+      service.toggleWaypointSelection(0);
+      service.setPatrolDepartEntryFromSelected();
+    }
+    const start = () => kind === "route" ? service.sendRouteMission() : service.sendPatrolMission();
+    await service.setManualMode(true);
+
+    await expect(start()).rejects.toThrow("Manual release rejected");
+    expect(service.getState().manualDisablePending).toBe(false);
+    expect(requestMission).not.toHaveBeenCalled();
+
+    const starting = start();
+    expect(dispatcher.requestManualMode).toHaveBeenLastCalledWith(false);
+    expect(service.getState().manualDisablePending).toBe(true);
+    expect(requestMission).not.toHaveBeenCalled();
+    confirmRelease({ op: "ack", ok: true });
+    await starting;
+    expect(service.getState().manualMode).toBe(false);
+    expect(requestMission).toHaveBeenCalledOnce();
+    service.stopControlHeartbeat();
+  });
+
   it("keeps normal WebSocket URLs unchanged and appends nav-live explicitly", () => {
     expect(buildConnectionWebSocketUrl("robot", "8766")).toBe("ws://robot:8766");
     expect(buildConnectionWebSocketUrl("robot", "8766", "nav-live")).toBe("ws://robot:8766/?client=nav-live");

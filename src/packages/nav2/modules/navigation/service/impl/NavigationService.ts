@@ -2652,21 +2652,13 @@ export class NavigationService {
     if (this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
-    if (this.state.manualMode) {
-      this.state = {
-        ...this.state,
-        manualDisablePending: true,
-        lastStatus: "Disabling manual mode to send goal..."
-      };
-      this.emit();
-      await this.setManualMode(false);
-    }
-
     const queued = this.state.waypoints.length > 0 ? this.state.waypoints : fallback ? [fallback] : [];
     if (queued.length === 0) {
       throw new Error("No waypoint queued");
     }
 
+    await this.releaseManualForMission();
+    this.ensureAutomaticMissionStartAllowed();
     const waypoints = queued.map((entry) => goalToWireNavGoal(entry));
     const response = await this.robotDispatcher.requestGoal({
       waypoints,
@@ -2701,20 +2693,12 @@ export class NavigationService {
     if (this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
-    if (this.state.manualMode) {
-      this.state = {
-        ...this.state,
-        manualDisablePending: true,
-        lastStatus: "Disabling manual mode to start route..."
-      };
-      this.emit();
-      await this.setManualMode(false);
-    }
-
     const queued = this.state.waypoints.map((entry) => parseGoal(entry));
     if (queued.length === 0) {
       throw new Error("No waypoint queued");
     }
+
+    await this.releaseManualForMission();
 
     // The backend keeps the navigation profile locked while the prior route is paused.
     if (!this.state.routeMission.paused) {
@@ -2732,6 +2716,7 @@ export class NavigationService {
     if (options?.chunkSpanM !== undefined) payload.chunk_span_m = Number(options.chunkSpanM);
     if (options?.chunkMaxWaypoints !== undefined) payload.chunk_max_waypoints = Number(options.chunkMaxWaypoints);
 
+    this.ensureAutomaticMissionStartAllowed();
     this.state = { ...this.state, routePreparationResult: undefined, submittedRoutePreparation: undefined };
     const response = await this.robotDispatcher.requestRouteMission(payload as never);
     if (response.ok === false) {
@@ -3032,6 +3017,8 @@ export class NavigationService {
       throw new Error("Patrol HOME waypoint is missing");
     }
 
+    await this.releaseManualForMission();
+
     // The backend keeps the navigation profile locked while the prior route is paused.
     if (!this.state.routeMission.paused && this.state.patrolMission.phase !== "paused") {
       await this.applyNavigationProfile(
@@ -3063,6 +3050,7 @@ export class NavigationService {
     if (options?.chunkSpanM !== undefined) payload.chunk_span_m = Number(options.chunkSpanM);
     if (options?.chunkMaxWaypoints !== undefined) payload.chunk_max_waypoints = Number(options.chunkMaxWaypoints);
 
+    this.ensureAutomaticMissionStartAllowed();
     const response = await this.robotDispatcher.requestPatrolMission(payload as never);
     if (response.ok === false) {
       throw new Error(String(response.error ?? "Patrol mission dispatch failed"));
@@ -3165,7 +3153,40 @@ export class NavigationService {
     this.emit();
   }
 
+  private ensureAutomaticMissionStartAllowed(): void {
+    if (this.state.controlLocked) {
+      throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
+    }
+    if (this.state.manualMode || this.state.robotManualEnabled || this.state.manualDisablePending) {
+      throw new Error("Manual control is active");
+    }
+  }
+
+  private async releaseManualForMission(): Promise<void> {
+    if (this.state.manualDisablePending) {
+      throw new Error("Manual mode change is already pending");
+    }
+    if (!this.state.manualMode && !this.state.robotManualEnabled) return;
+
+    this.state = {
+      ...this.state,
+      manualDisablePending: true,
+      lastStatus: "Disabling manual mode to start mission..."
+    };
+    this.emit();
+    try {
+      await this.setManualMode(false);
+    } catch (error) {
+      this.state = { ...this.state, manualDisablePending: false };
+      this.emit();
+      throw error;
+    }
+  }
+
   async setManualMode(enabled: boolean): Promise<void> {
+    if (enabled && this.state.manualDisablePending) {
+      throw new Error("Manual mode change is already pending");
+    }
     if (enabled && this.state.controlLocked) {
       throw new Error(`Controls are locked (${this.state.controlLockReason || "locked"})`);
     }
@@ -3177,6 +3198,7 @@ export class NavigationService {
       ...this.state,
       goalMode: enabled ? false : this.state.goalMode,
       manualMode: enabled,
+      robotManualEnabled: enabled,
       manualDisablePending: false,
       lastStatus: enabled ? "Manual mode ON" : "Manual mode OFF"
     };
@@ -3647,7 +3669,6 @@ export class NavigationService {
       ...this.state,
       goalMode: enabledFromServer ? false : this.state.goalMode,
       manualMode: enabledFromServer,
-      manualDisablePending: enabledFromServer ? this.state.manualDisablePending : false,
       manualCommand: {
         linearX: safeLinear,
         angularZ: safeAngular

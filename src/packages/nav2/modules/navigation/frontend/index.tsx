@@ -1076,7 +1076,7 @@ export function NavigationSidebarPanel({ runtime, mobileSection }: { runtime: Mo
   const missionActive = patrolMission.active || (!missionPaused &&
     (routeMissionActivity.running || telemetrySnapshot?.goalActive === true));
   const missionKind = patrolMission.active || patrolPaused || preparingPatrol ? "patrol" : "route";
-  const startBlocked = navState.controlLocked || navState.manualMode || navState.robotManualEnabled || navState.manualDisablePending ||
+  const startBlocked = navState.controlLocked || navState.manualDisablePending ||
     routeStartPending || preparingRoute || awaitingRouteState || patrolStartPending || preparingPatrol || cancelPending;
   const routeStartReason = patrolProfileConfigured
     ? "Hay una patrulla configurada. Usa Iniciar patrulla o quita su configuración en el editor."
