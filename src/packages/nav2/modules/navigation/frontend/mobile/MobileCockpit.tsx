@@ -26,7 +26,8 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
   const [showConnection, setShowConnection] = useState(false);
   const [frontStatus, setFrontStatus] = useState<CameraStreamStatus>();
   const [rearStatus, setRearStatus] = useState<CameraStreamStatus>();
-  const [landscape, setLandscape] = useState(() => window.matchMedia("(orientation: landscape)").matches);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenError, setFullscreenError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -45,19 +46,29 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
   useEffect(() => connection.subscribe(setLink), [connection]);
   useEffect(() => telemetry.subscribeTelemetry(setSnapshot), [telemetry]);
   useEffect(() => {
-    const orientation = window.matchMedia("(orientation: landscape)");
-    const update = () => setLandscape(orientation.matches);
-    orientation.addEventListener("change", update);
-    return () => orientation.removeEventListener("change", update);
+    const update = () => setFullscreen(document.fullscreenElement === document.documentElement);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
   }, []);
+
+  const toggleFullscreen = async () => {
+    const element = document.documentElement;
+    setFullscreenError("");
+    try {
+      if (document.fullscreenElement === element) await document.exitFullscreen();
+      else if (document.fullscreenEnabled) await element.requestFullscreen();
+      else setFullscreenError("Este navegador no permite abrir Cockpit en pantalla completa.");
+    } catch {
+      setFullscreenError("El navegador no pudo cambiar el modo de pantalla.");
+    }
+  };
 
   const canCommand = link.connected && (!access || access.access?.mode === "controller");
   const routeActivity = getRouteMissionActivityState(nav.routeMission, snapshot.goalActive === true);
   const missionActive = routeActivity.running || nav.routeMission.paused || nav.patrolMission.active
     || nav.patrolMission.phase === "paused" || nav.patrolMission.preparationStatus === "preparing"
     || snapshot.goalActive === true;
-  const driveBlockReason = !landscape ? "Girá el teléfono a horizontal."
-    : !link.connected ? "Conectá el rover desde Conexión."
+  const driveBlockReason = !link.connected ? "Conectá el rover desde Conexión."
     : !canCommand ? "Tomá el control del rover desde Conexión."
     : nav.controlLocked ? "Desbloqueá los controles desde Seguridad."
     : nav.remoteStopStatus !== "idle" ? "Revisá el estado de la parada desde Seguridad."
@@ -91,15 +102,20 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
       <span>{link.connected ? link.preset === "real" ? "Rover conectado" : "Simulación conectada" : "Sin enlace"}</span>
       {link.connected && battery !== null && <span>Batería {Math.round(battery)}%</span>}
       <span>{access?.access?.mode === "spectator" ? "Espectador" : nav.controlLocked ? "Mandos bloqueados" : "Mandos habilitados"}</span>
-      <a href="/">Vista completa</a>
+      <div className="mobile-header-actions">
+        <button type="button" onClick={() => void toggleFullscreen()}>
+          {fullscreen ? "Salir de pantalla completa" : "Pantalla completa"}
+        </button>
+        <a href="/">Vista completa</a>
+      </div>
+      {fullscreenError && <p className="mobile-fullscreen-error" role="status">{fullscreenError}</p>}
     </header>
-    {!landscape && <p className="mobile-orientation">Girá el teléfono para habilitar la conducción táctil.</p>}
     <div className="mobile-grid">
       <aside className="mobile-panel mobile-operation" aria-label="Operación">
         {manual ? (
           <MobileDrive service={navigation} state={nav} enabled={canDrive && nav.manualMode}
             blockReason={driveBlockReason} canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
-            releaseKey={`${cameraMain}:${showConnection}:${rearInset}`} />
+            releaseKey={`${cameraMain}:${showConnection}:${rearInset}:${fullscreen}`} />
         ) : (
           <>
             <h2>Automático</h2>

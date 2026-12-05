@@ -79,6 +79,9 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
     : 0;
   return <>
     <h2>Manual</h2>
+    {!state.manualMode && <button type="button" disabled={!canEnable}
+      aria-describedby={blockReason ? "mobile-drive-block" : undefined} onClick={onManual}>Activar mando manual</button>}
+    {blockReason && <p id="mobile-drive-block" role="status">{blockReason}</p>}
     <div ref={stick} className="mobile-stick" role="group" aria-label="Joystick de conducción" aria-disabled={!enabled}
       onPointerDown={event => { if (capture(event, "stick")) updateStick(event); }}
       onPointerMove={updateStick} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
@@ -94,8 +97,5 @@ export function MobileDrive({ service, state, enabled, blockReason, canEnable, o
       <input type="range" min={state.manualLinearMin} max={state.manualLinearMax} step={0.01} value={state.manualLinearSpeed}
         disabled={!enabled || held !== null} onChange={event => service.setManualLinearSpeed(Number(event.target.value))} />
     </label>
-    {!state.manualMode && <button type="button" disabled={!canEnable}
-      aria-describedby={blockReason ? "mobile-drive-block" : undefined} onClick={onManual}>Activar mando manual</button>}
-    {blockReason && <p id="mobile-drive-block" role="status">{blockReason}</p>}
   </>;
 }
