@@ -3,10 +3,11 @@ import type { NavigationService, NavigationState } from "../../service/impl/Navi
 
 const neutral = { x: 0, y: 0 };
 
-export function MobileDrive({ service, state, enabled, canEnable, onManual, releaseKey }: {
+export function MobileDrive({ service, state, enabled, blockReason, canEnable, onManual, releaseKey }: {
   service: NavigationService;
   state: NavigationState;
   enabled: boolean;
+  blockReason: string;
   canEnable: boolean;
   onManual: () => void;
   releaseKey: string;
@@ -93,6 +94,8 @@ export function MobileDrive({ service, state, enabled, canEnable, onManual, rele
       <input type="range" min={state.manualLinearMin} max={state.manualLinearMax} step={0.01} value={state.manualLinearSpeed}
         disabled={!enabled || held !== null} onChange={event => service.setManualLinearSpeed(Number(event.target.value))} />
     </label>
-    {!state.manualMode && <button type="button" disabled={!canEnable} onClick={onManual}>Activar mando manual</button>}
+    {!state.manualMode && <button type="button" disabled={!canEnable}
+      aria-describedby={blockReason ? "mobile-drive-block" : undefined} onClick={onManual}>Activar mando manual</button>}
+    {blockReason && <p id="mobile-drive-block" role="status">{blockReason}</p>}
   </>;
 }

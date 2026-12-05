@@ -56,8 +56,16 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
   const missionActive = routeActivity.running || nav.routeMission.paused || nav.patrolMission.active
     || nav.patrolMission.phase === "paused" || nav.patrolMission.preparationStatus === "preparing"
     || snapshot.goalActive === true;
-  const canDrive = landscape && canCommand && !nav.controlLocked && !nav.manualDisablePending && !missionActive
-    && !nav.remoteLinkStatus && nav.remoteStopStatus === "idle";
+  const driveBlockReason = !landscape ? "Girá el teléfono a horizontal."
+    : !link.connected ? "Conectá el rover desde Conexión."
+    : !canCommand ? "Tomá el control del rover desde Conexión."
+    : nav.controlLocked ? "Desbloqueá los controles desde Seguridad."
+    : nav.remoteStopStatus !== "idle" ? "Revisá el estado de la parada desde Seguridad."
+    : nav.remoteLinkStatus ? "Revisá la pausa por pérdida de enlace desde Auto."
+    : missionActive ? "Hay una misión activa, pausada o en preparación. Revisala desde Auto."
+    : nav.manualDisablePending ? "Esperá a que se desactive el mando anterior."
+    : "";
+  const canDrive = driveBlockReason === "";
   const canSelectRoute = canCommand && !busy && !missionActive && !nav.routeLibrary.busy;
   const pose = link.connected ? snapshot.robotPose : null;
   const battery = snapshot.robotStatus.batteryPct;
@@ -90,7 +98,7 @@ export function MobileCockpit({ runtime }: { runtime: ModuleContext }): JSX.Elem
       <aside className="mobile-panel mobile-operation" aria-label="Operación">
         {manual ? (
           <MobileDrive service={navigation} state={nav} enabled={canDrive && nav.manualMode}
-            canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
+            blockReason={driveBlockReason} canEnable={canDrive && !busy} onManual={() => void run(() => navigation.setManualMode(true))}
             releaseKey={`${cameraMain}:${showConnection}:${rearInset}`} />
         ) : (
           <>
